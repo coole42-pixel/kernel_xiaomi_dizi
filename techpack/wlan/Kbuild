@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Qualcomm Wi-Fi for ruan's WCN6750, built into the kernel:
+#  platform/           icnss2, cnss_utils, cnss_genl, cnss_prealloc
+#  qcacld-3.0/         host driver, qca6750 profile (cmn -> qca-wifi-host-cmn)
+#  qca-wifi-host-cmn/  common host code
+#  fw-api/             firmware interface headers
+obj-y += platform/
+obj-y += qcacld-3.0/

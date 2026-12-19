@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Labels that ruan's dtbo overlay points at but that come from
+ * Qualcomm's NFC device tree, which this kernel
+ * does not build. The bootloader refuses an overlay with an unresolved
+ * label, so give each one an empty, disabled node to land on.
+ */
+
+/ {
+	ruan-overlay-stubs {
+		nfc_int_active: nfc-int-active { };
+		nfc_enable_active: nfc-enable-active { };
+		nfc_int_suspend: nfc-int-suspend { };
+		nfc_enable_suspend: nfc-enable-suspend { };
+	};
+};

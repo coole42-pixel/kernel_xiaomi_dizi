@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# GSI and IPA for ruan (parrot), built in. Same feature set as the stock
+# vendor modules (config/dataipa_GKI.conf) without the kernel test module.
+obj-y += drivers/platform/msm/
