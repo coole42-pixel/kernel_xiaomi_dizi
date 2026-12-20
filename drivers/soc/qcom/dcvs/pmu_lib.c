@@ -210,8 +210,12 @@ static int set_event(struct event_data *ev, int cpu,
 	}
 	attr->type = type;
 	pevent = perf_event_create_kernel_counter(attr, cpu, NULL, NULL, NULL);
-	if (IS_ERR(pevent))
+	if (IS_ERR(pevent)) {
+		if (type == PERF_TYPE_RAW && PTR_ERR(pevent) == -ENOENT &&
+		    (ev->event_id == 0x08 || ev->event_id == 0x11))
+			return -EPROBE_DEFER;
 		return PTR_ERR(pevent);
+	}
 
 	perf_event_enable(pevent);
 	ev->pevent = pevent;
@@ -845,18 +849,18 @@ static int setup_events(void)
 			event = &cpu_data->events[i];
 			ret = set_event(event, cpu, attr);
 			if (ret < 0) {
-				pr_err("event %d not set for cpu %d ret %d\n",
-					event->event_id, cpu, ret);
-				event->event_id = 0;
 				/*
-				 * Only return error for -EPROBE_DEFER. Clear
-				 * ret for all other cases as it is okay for
-				 * some events to fail.
+				 * Only return error for -EPROBE_DEFER. Preserve
+				 * event_id for deferred re-probe. Clear ret for
+				 * all other cases as it is okay for some events
+				 * to fail.
 				 */
 				if (ret == -EPROBE_DEFER)
 					goto cleanup_events;
-				else
-					ret = 0;
+				pr_err("event %d not set for cpu %d ret %d\n",
+					event->event_id, cpu, ret);
+				event->event_id = 0;
+				ret = 0;
 			}
 		}
 		spin_lock_irqsave(&cpu_data->read_lock, flags);
@@ -1213,6 +1217,16 @@ skip_pmu:
 		return ret;
 	}
 
+	ret = setup_events();
+	if (ret < 0) {
+		if (ret != -EPROBE_DEFER)
+			dev_err(dev, "failed to setup all pmu/amu events: %d\n", ret);
+		pmu_base = NULL;
+		for_each_possible_cpu(cpu)
+			per_cpu(cpu_ev_data, cpu) = NULL;
+		return ret;
+	}
+
 	dev_root = bus_get_dev_root(&cpu_subsys);
 	if (dev_root) {
 		ret = kobject_init_and_add(&pmu_kobj, &pmu_settings_ktype,
@@ -1220,18 +1234,19 @@ skip_pmu:
 		put_device(dev_root);
 	} else {
 		dev_err(dev, "failed to get cpu_subsys dev_root\n");
+		delete_events();
+		pmu_base = NULL;
+		for_each_possible_cpu(cpu)
+			per_cpu(cpu_ev_data, cpu) = NULL;
 		return -ENODEV;
 	}
 	if (ret < 0) {
 		dev_err(dev, "failed to init pmu counters kobj: %d\n", ret);
+		delete_events();
 		kobject_put(&pmu_kobj);
-		return ret;
-	}
-
-	ret = setup_events();
-	if (ret < 0) {
-		dev_err(dev, "failed to setup all pmu/amu events: %d\n", ret);
-		kobject_put(&pmu_kobj);
+		pmu_base = NULL;
+		for_each_possible_cpu(cpu)
+			per_cpu(cpu_ev_data, cpu) = NULL;
 		return ret;
 	}
 
