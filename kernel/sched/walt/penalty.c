@@ -111,7 +111,7 @@ static void penalty_init_sysctl(void);
 
 void tracing_mark_write(int pid, char* counter, long scale){
 	if(sysctl_penalty_debug&PENALTY_DEBUG_VER)
-		trace_printk("C|%d|%s|%lu\n", pid, counter, scale);
+		pr_debug("C|%d|%s|%lu\n", pid, counter, scale);
 }
 
 

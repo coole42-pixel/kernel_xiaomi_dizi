@@ -1041,53 +1041,6 @@ unlock_mutex:
 	mutex_unlock(&load_sync_mutex);
 	return ret;
 }
-//MIUI ADD: Task_Attribute_Sched
-static int sys_miui_power_enhance_handler(struct ctl_table *table, int write,
-					       void __user *buffer, size_t *lenp,
-					       loff_t *ppos)
-{
-	int ret;
-	struct walt_sched_cluster *cluster;
-	ret = proc_douintvec_minmax(table, write, buffer, lenp, ppos);
-	if (ret)
-		goto unlock_mutex;
-
-	if(miui_power_enhance_feat(MIUI_POWER_ENHANCE_TRAILBLAZER))
-		debugfs_walt_features &= ~WALT_FEAT_TRAILBLAZER_BIT;
-	else
-		debugfs_walt_features |= WALT_FEAT_TRAILBLAZER_BIT;
-	if(miui_power_enhance_feat(MIUI_POWER_ENHANCE_IPC))
-	{
-		for_each_sched_cluster(cluster) {
-			if(cluster->id == (num_sched_clusters - 1))
-			{
-				sysctl_ipc_freq_levels_cluster1[0] = 2841600;
-				sysctl_ipc_freq_levels_cluster1[1] = 3513600;
-				sysctl_ipc_freq_levels_cluster1[2] = 4100000;
-				sysctl_ipc_freq_levels_cluster1[3] = 4200000;
-				sysctl_ipc_freq_levels_cluster1[4] = 2147483647;
-				sched_smart_freq_level_update_by_cluser(cluster, sysctl_ipc_freq_levels_cluster1);
-			}
-		}
-	}
-	else
-	{
-		for_each_sched_cluster(cluster) {
-			if(cluster->id == (num_sched_clusters - 1))
-			{
-				sysctl_ipc_freq_levels_cluster1[0] = 3513600;
-				sysctl_ipc_freq_levels_cluster1[1] = 3800000;
-				sysctl_ipc_freq_levels_cluster1[2] = 4100000;
-				sysctl_ipc_freq_levels_cluster1[3] = 4200000;
-				sysctl_ipc_freq_levels_cluster1[4] = 2147483647;
-				sched_smart_freq_level_update_by_cluser(cluster, sysctl_ipc_freq_levels_cluster1);
-			}
-		}
-	}
-unlock_mutex:
-	return ret;
-}
-//END Task_Attribute_Sched
 
 #endif /* CONFIG_PROC_SYSCTL */
 
@@ -1890,17 +1843,6 @@ static struct ctl_table walt_table[] = {
 		.extra1		= SYSCTL_ZERO,
 		.extra2		= &max_nr_pipeline,
 	},
-//MIUI ADD: Task_Attribute_Sched
-    {
-		.procname	= "sys_miui_power_enhance",
-		.data		= &miui_power_enhance,
-		.maxlen		= sizeof(unsigned int),
-		.mode		= 0644,
-		.proc_handler	= sys_miui_power_enhance_handler,
-		.extra1		= SYSCTL_ZERO,
-		.extra2		= SYSCTL_INT_MAX,
-    },
-//END Task_Attribute_Sched
 	{
 		.procname	= "sched_sbt_enable",
 		.data		= &sysctl_sched_sbt_enable,

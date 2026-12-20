@@ -1253,7 +1253,7 @@ void walt_cfs_deactivate_mvp_task(struct rq *rq, struct task_struct *p)
 	struct walt_task_struct *wts = (struct walt_task_struct *) p->android_vendor_data1;
 
 	if (wts->pipeline_cpu != -1)
-		trace_printk("deactivated pipeline mvp %s :: %d\n", p->comm, p->pid);
+		pr_debug("deactivated pipeline mvp %s :: %d\n", p->comm, p->pid);
 
 	list_del_init(&wts->mvp_list);
 	wts->mvp_prio = WALT_NOT_MVP;
