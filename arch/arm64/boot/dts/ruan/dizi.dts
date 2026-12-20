@@ -21,3 +21,58 @@
 &mdss_mdp {
 	clock-rate = <0 0 608000000 608000000 19200000 608000000>;
 };
+
+/*
+ * Mild Adreno 710 GPU undervolt (-1 RPMh voltage corner on 600-940 MHz bins).
+ * Floor/UI-idle bins (500 MHz SVS, 345 MHz LOW_SVS, 295 MHz LOW_SVS_D1) and
+ * all CPU OSM/OPP rails are left untouched.
+ */
+&msm_gpu {
+	qcom,gpu-pwrlevel-bins {
+		qcom,gpu-pwrlevels-0 {
+			qcom,gpu-pwrlevel@0 { qcom,level = <RPMH_REGULATOR_LEVEL_TURBO>; };
+			qcom,gpu-pwrlevel@1 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM_L1>; };
+			qcom,gpu-pwrlevel@2 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM>; };
+			qcom,gpu-pwrlevel@3 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L2>; };
+			qcom,gpu-pwrlevel@4 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>; };
+			qcom,gpu-pwrlevel@5 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS>; };
+		};
+
+		qcom,gpu-pwrlevels-1 {
+			qcom,gpu-pwrlevel@0 { qcom,level = <RPMH_REGULATOR_LEVEL_TURBO>; };
+			qcom,gpu-pwrlevel@1 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM_L1>; };
+			qcom,gpu-pwrlevel@2 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM>; };
+			qcom,gpu-pwrlevel@3 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L2>; };
+			qcom,gpu-pwrlevel@4 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>; };
+			qcom,gpu-pwrlevel@5 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS>; };
+		};
+
+		qcom,gpu-pwrlevels-2 {
+			qcom,gpu-pwrlevel@0 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM_L1>; };
+			qcom,gpu-pwrlevel@1 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM>; };
+			qcom,gpu-pwrlevel@2 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L2>; };
+			qcom,gpu-pwrlevel@3 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>; };
+			qcom,gpu-pwrlevel@4 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS>; };
+		};
+
+		qcom,gpu-pwrlevels-3 {
+			qcom,gpu-pwrlevel@0 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L2>; };
+			qcom,gpu-pwrlevel@1 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>; };
+			qcom,gpu-pwrlevel@2 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS>; };
+		};
+
+		qcom,gpu-pwrlevels-4 {
+			qcom,gpu-pwrlevel@0 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>; };
+			qcom,gpu-pwrlevel@1 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS>; };
+		};
+
+		qcom,gpu-pwrlevels-5 {
+			qcom,gpu-pwrlevel@0 { qcom,level = <RPMH_REGULATOR_LEVEL_TURBO>; };
+			qcom,gpu-pwrlevel@1 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM_L1>; };
+			qcom,gpu-pwrlevel@2 { qcom,level = <RPMH_REGULATOR_LEVEL_NOM>; };
+			qcom,gpu-pwrlevel@3 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L2>; };
+			qcom,gpu-pwrlevel@4 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>; };
+			qcom,gpu-pwrlevel@5 { qcom,level = <RPMH_REGULATOR_LEVEL_SVS>; };
+		};
+	};
+};
