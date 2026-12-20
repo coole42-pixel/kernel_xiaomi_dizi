@@ -25,6 +25,10 @@
 #include <linux/sched/task.h>
 #include <linux/delayacct.h>
 #include <linux/zswap.h>
+#ifdef CONFIG_KCOMPRESSD
+#include <linux/kthread.h>
+#include <linux/kfifo.h>
+#endif
 #include "swap.h"
 
 #undef CREATE_TRACE_POINTS
@@ -175,6 +179,85 @@ bad_bmap:
 	goto out;
 }
 
+#ifdef CONFIG_KCOMPRESSD
+static bool swap_sched_async_compress(struct folio *folio)
+{
+	struct swap_info_struct *sis;
+	pg_data_t *pgdat = NODE_DATA(numa_node_id());
+
+	if (unlikely(!pgdat->kcompressd))
+		return false;
+
+	if (!current_is_kswapd())
+		return false;
+
+	if (!folio_test_anon(folio))
+		return false;
+
+	sis = page_swap_info(&folio->page);
+	if (data_race(sis->flags & SWP_SYNCHRONOUS_IO)) {
+		if (kfifo_avail(pgdat->kcompress_fifo) >= sizeof(folio)) {
+			folio_get(folio);
+			if (kfifo_in(pgdat->kcompress_fifo, &folio,
+				     sizeof(folio)) == sizeof(folio)) {
+				wake_up_interruptible(&pgdat->kcompressd_wait);
+				return true;
+			}
+			folio_put(folio);
+		}
+	}
+
+	return false;
+}
+
+static void kcompressd_drain_fifo(pg_data_t *pgdat,
+				  struct writeback_control *wbc)
+{
+	struct folio *folio;
+
+	while (kfifo_out(pgdat->kcompress_fifo, &folio,
+			 sizeof(folio)) == sizeof(folio)) {
+		if (zswap_store(folio)) {
+			folio_start_writeback(folio);
+			folio_unlock(folio);
+			folio_end_writeback(folio);
+		} else {
+			__swap_writepage(&folio->page, wbc);
+		}
+		folio_put(folio);
+	}
+}
+
+int kcompressd(void *p)
+{
+	pg_data_t *pgdat = (pg_data_t *)p;
+	struct writeback_control wbc = {
+		.sync_mode = WB_SYNC_NONE,
+		.nr_to_write = SWAP_CLUSTER_MAX,
+		.range_start = 0,
+		.range_end = LLONG_MAX,
+		.for_reclaim = 1,
+	};
+
+	current->flags |= PF_MEMALLOC;
+
+	while (!kthread_should_stop()) {
+		wait_event_interruptible(pgdat->kcompressd_wait,
+				!kfifo_is_empty(pgdat->kcompress_fifo) ||
+				kthread_should_stop());
+		kcompressd_drain_fifo(pgdat, &wbc);
+	}
+
+	kcompressd_drain_fifo(pgdat, &wbc);
+	return 0;
+}
+#else
+static inline bool swap_sched_async_compress(struct folio *folio)
+{
+	return false;
+}
+#endif
+
 /*
  * We may have stale swap cache pages in memory: notice
  * them here and get rid of the unnecessary final write.
@@ -198,6 +281,12 @@ int swap_writepage(struct page *page, struct writeback_control *wbc)
 		folio_unlock(folio);
 		return ret;
 	}
+	/*
+	 * Compression within zram might block kswapd; offload to kcompressd
+	 * when possible.
+	 */
+	if (swap_sched_async_compress(folio))
+		return 0;
 	if (zswap_store(folio)) {
 		folio_start_writeback(folio);
 		folio_unlock(folio);

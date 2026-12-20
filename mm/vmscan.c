@@ -13,6 +13,9 @@
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 #include <linux/mm.h>
+#ifdef CONFIG_KCOMPRESSD
+#include <linux/kfifo.h>
+#endif
 #include <linux/sched/mm.h>
 #include <linux/module.h>
 #include <linux/gfp.h>
@@ -8101,6 +8104,39 @@ void __meminit kswapd_run(int nid)
 			pgdat->kswapd = NULL;
 		}
 	}
+#ifdef CONFIG_KCOMPRESSD
+	if (pgdat->kswapd && !pgdat->kcompressd) {
+		int ret;
+
+		pgdat->kcompress_fifo = kmalloc(sizeof(*pgdat->kcompress_fifo),
+						GFP_KERNEL);
+		if (!pgdat->kcompress_fifo) {
+			pr_err("kcompressd: failed to allocate fifo struct on node %d\n",
+			       nid);
+		} else {
+			ret = kfifo_alloc(pgdat->kcompress_fifo,
+					  KCOMPRESS_FIFO_SIZE * sizeof(struct folio *),
+					  GFP_KERNEL);
+			if (ret) {
+				pr_err("kcompressd: failed to allocate kfifo on node %d: %d\n",
+				       nid, ret);
+				kfree(pgdat->kcompress_fifo);
+				pgdat->kcompress_fifo = NULL;
+			} else {
+				pgdat->kcompressd = kthread_run(kcompressd, pgdat,
+								"kcompressd%d", nid);
+				if (IS_ERR(pgdat->kcompressd)) {
+					pr_err("Failed to start kcompressd on node %d, ret=%ld\n",
+					       nid, PTR_ERR(pgdat->kcompressd));
+					pgdat->kcompressd = NULL;
+					kfifo_free(pgdat->kcompress_fifo);
+					kfree(pgdat->kcompress_fifo);
+					pgdat->kcompress_fifo = NULL;
+				}
+			}
+		}
+	}
+#endif
 	pgdat_kswapd_unlock(pgdat);
 }
 
@@ -8119,6 +8155,15 @@ void __meminit kswapd_stop(int nid)
 		kthread_stop(kswapd);
 		pgdat->kswapd = NULL;
 	}
+#ifdef CONFIG_KCOMPRESSD
+	if (pgdat->kcompressd) {
+		kthread_stop(pgdat->kcompressd);
+		pgdat->kcompressd = NULL;
+		kfifo_free(pgdat->kcompress_fifo);
+		kfree(pgdat->kcompress_fifo);
+		pgdat->kcompress_fifo = NULL;
+	}
+#endif
 	pgdat_kswapd_unlock(pgdat);
 }
 

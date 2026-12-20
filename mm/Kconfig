@@ -22,6 +22,15 @@ menuconfig SWAP
 	  used to provide more virtual memory than the actual RAM present
 	  in your computer.  If unsure say Y.
 
+config KCOMPRESSD
+	bool "Asynchronous memory compression daemon (kcompressd)"
+	depends on SWAP
+	default y
+	help
+	  Offload synchronous swap compression (e.g. zram) from kswapd into a
+	  dedicated per-node kernel thread (kcompressd) to prevent kswapd from
+	  stalling on compression during high memory pressure.
+
 config ZSWAP
 	bool "Compressed cache for swap pages"
 	depends on SWAP
