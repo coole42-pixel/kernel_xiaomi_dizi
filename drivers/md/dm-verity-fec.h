@@ -12,6 +12,7 @@
 #include <linux/rslib.h>
 
 /* Reed-Solomon(M, N) parameters */
+#define DM_VERITY_FEC_MAX_RECURSION	4
 #define DM_VERITY_FEC_RSM		255
 #define DM_VERITY_FEC_MAX_RSN		253
 #define DM_VERITY_FEC_MIN_RSN		231	/* ~10% space overhead */
@@ -22,9 +23,6 @@
 /* we need buffers for at most 1 << block size RS blocks */
 #define DM_VERITY_FEC_BUF_MAX \
 	(1 << (PAGE_SHIFT - DM_VERITY_FEC_BUF_RS_BITS))
-
-/* maximum recursion level for verity_fec_decode */
-#define DM_VERITY_FEC_MAX_RECURSION	4
 
 #define DM_VERITY_OPT_FEC_DEV		"use_fec_from_device"
 #define DM_VERITY_OPT_FEC_BLOCKS	"fec_blocks"

@@ -27,7 +27,7 @@ void walt_detach_task(struct task_struct *p, struct rq *src_rq,
 void walt_attach_task(struct task_struct *p, struct rq *rq)
 {
 	activate_task(rq, p, 0);
-	check_preempt_curr(rq, p, 0);
+	wakeup_preempt(rq, p, 0);
 }
 
 int stop_walt_lb_active_migration(void *data)

@@ -14,7 +14,7 @@
  * wait a little bit and retry. This timeout, by default 3 seconds, gives
  * device time to start up. Required on BCM2708 and a few other chipsets.
  */
-#define MTD_DEFAULT_TIMEOUT	5
+#define MTD_DEFAULT_TIMEOUT	3
 
 #include <linux/module.h>
 #include <linux/delay.h>
@@ -30,17 +30,6 @@
 #include <linux/mount.h>
 #include <linux/slab.h>
 #include <linux/major.h>
-#include <linux/atomic.h>
-#include <linux/ctype.h>
-#include <linux/export.h>
-#include <linux/kexec.h>
-#include <linux/kmod.h>
-#include <linux/kmsg_dump.h>
-#include <linux/reboot.h>
-#include <linux/suspend.h>
-#include <linux/syscalls.h>
-#include <linux/syscore_ops.h>
-#include <linux/uaccess.h>
 
 /* Maximum number of comma-separated items in the 'block2mtd=' parameter */
 #define BLOCK2MTD_PARAM_MAX_COUNT 3
@@ -48,7 +37,7 @@
 /* Info for the block device */
 struct block2mtd_dev {
 	struct list_head list;
-	struct block_device *blkdev;
+	struct bdev_handle *bdev_handle;
 	struct mtd_info mtd;
 	struct mutex write_mutex;
 };
@@ -57,18 +46,6 @@ struct block2mtd_dev {
 /* Static info about the MTD, used in cleanup_module */
 static LIST_HEAD(blkmtd_device_list);
 
-// Mi ADD
-static int is_first_init = 1;
-struct device_init_info {
-    char* devname;
-    int erase_size;
-    size_t label;
-    int timeout;
-};
-
-static struct device_init_info* last_init_info = NULL;
-static struct task_struct *retry_thread = NULL;
-static char* block2mtd_device_name = NULL;
 
 static struct page *page_read(struct address_space *mapping, pgoff_t index)
 {
@@ -78,7 +55,8 @@ static struct page *page_read(struct address_space *mapping, pgoff_t index)
 /* erase a specified part of the device */
 static int _block2mtd_erase(struct block2mtd_dev *dev, loff_t to, size_t len)
 {
-	struct address_space *mapping = dev->blkdev->bd_inode->i_mapping;
+	struct address_space *mapping =
+				dev->bdev_handle->bdev->bd_inode->i_mapping;
 	struct page *page;
 	pgoff_t index = to >> PAGE_SHIFT;	// page index
 	int pages = len >> PAGE_SHIFT;
@@ -128,6 +106,8 @@ static int block2mtd_read(struct mtd_info *mtd, loff_t from, size_t len,
 		size_t *retlen, u_char *buf)
 {
 	struct block2mtd_dev *dev = mtd->priv;
+	struct address_space *mapping =
+				dev->bdev_handle->bdev->bd_inode->i_mapping;
 	struct page *page;
 	pgoff_t index = from >> PAGE_SHIFT;
 	int offset = from & (PAGE_SIZE-1);
@@ -140,7 +120,7 @@ static int block2mtd_read(struct mtd_info *mtd, loff_t from, size_t len,
 			cpylen = len;	// this page
 		len = len - cpylen;
 
-		page = page_read(dev->blkdev->bd_inode->i_mapping, index);
+		page = page_read(mapping, index);
 		if (IS_ERR(page))
 			return PTR_ERR(page);
 
@@ -162,7 +142,8 @@ static int _block2mtd_write(struct block2mtd_dev *dev, const u_char *buf,
 		loff_t to, size_t len, size_t *retlen)
 {
 	struct page *page;
-	struct address_space *mapping = dev->blkdev->bd_inode->i_mapping;
+	struct address_space *mapping =
+				dev->bdev_handle->bdev->bd_inode->i_mapping;
 	pgoff_t index = to >> PAGE_SHIFT;	// page index
 	int offset = to & ~PAGE_MASK;	// page offset
 	int cpylen;
@@ -209,8 +190,6 @@ static int block2mtd_write(struct mtd_info *mtd, loff_t to, size_t len,
 	mutex_unlock(&dev->write_mutex);
 	if (err > 0)
 		err = 0;
-
-	dev->mtd._sync(mtd);
 	return err;
 }
 
@@ -219,7 +198,7 @@ static int block2mtd_write(struct mtd_info *mtd, loff_t to, size_t len,
 static void block2mtd_sync(struct mtd_info *mtd)
 {
 	struct block2mtd_dev *dev = mtd->priv;
-	sync_blockdev(dev->blkdev);
+	sync_blockdev(dev->bdev_handle->bdev);
 	return;
 }
 
@@ -231,24 +210,23 @@ static void block2mtd_free_device(struct block2mtd_dev *dev)
 
 	kfree(dev->mtd.name);
 
-	if (dev->blkdev) {
-		invalidate_mapping_pages(dev->blkdev->bd_inode->i_mapping,
-					0, -1);
-		blkdev_put(dev->blkdev, NULL);
+	if (dev->bdev_handle) {
+		invalidate_mapping_pages(
+			dev->bdev_handle->bdev->bd_inode->i_mapping, 0, -1);
+		bdev_release(dev->bdev_handle);
 	}
 
 	kfree(dev);
 }
 
-
 /*
  * This function is marked __ref because it calls the __init marked
  * early_lookup_bdev when called from the early boot code.
  */
-static struct block_device __ref *mdtblock_early_get_bdev(const char *devname,
+static struct bdev_handle __ref *mdtblock_early_get_bdev(const char *devname,
 		blk_mode_t mode, int timeout, struct block2mtd_dev *dev)
 {
-	struct block_device *bdev = ERR_PTR(-ENODEV);
+	struct bdev_handle *bdev_handle = ERR_PTR(-ENODEV);
 #ifndef MODULE
 	int i;
 
@@ -256,7 +234,7 @@ static struct block_device __ref *mdtblock_early_get_bdev(const char *devname,
 	 * We can't use early_lookup_bdev from a running system.
 	 */
 	if (system_state >= SYSTEM_RUNNING)
-		return bdev;
+		return bdev_handle;
 
 	/*
 	 * We might not have the root device mounted at this point.
@@ -275,25 +253,24 @@ static struct block_device __ref *mdtblock_early_get_bdev(const char *devname,
 		wait_for_device_probe();
 
 		if (!early_lookup_bdev(devname, &devt)) {
-			bdev = blkdev_get_by_dev(devt, mode, dev, NULL);
-			if (!IS_ERR(bdev))
+			bdev_handle = bdev_open_by_dev(devt, mode, dev, NULL);
+			if (!IS_ERR(bdev_handle))
 				break;
 		}
 	}
 #endif
-	return bdev;
+	return bdev_handle;
 }
 
-static int retry_add_device_thread_func(void* data);
-
 static struct block2mtd_dev *add_device(char *devname, int erase_size,
-		size_t label, int timeout)
+		char *label, int timeout)
 {
 	const blk_mode_t mode = BLK_OPEN_READ | BLK_OPEN_WRITE;
+	struct bdev_handle *bdev_handle;
 	struct block_device *bdev;
 	struct block2mtd_dev *dev;
+	loff_t size;
 	char *name;
-	int i;
 
 	if (!devname)
 		return NULL;
@@ -303,52 +280,42 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 		return NULL;
 
 	/* Get a handle on the device */
-	bdev = blkdev_get_by_path(devname, mode, dev, NULL);
-
-	if(is_first_init == 0 && label == 1) {
-		pr_err("label = %zu: boot mode is recovery\n", label);
-		for (i = 0; IS_ERR(bdev) && i <= timeout; i++) {
-			if (i)
-				/*
-				* Calling wait_for_device_probe in the first loop
-				* was not enough, sleep for a bit in subsequent
-				* go-arounds.
-				*/
-				msleep(2000);
-			wait_for_device_probe();
-
-			pr_err("i %d, devname is %s\n", i, devname);
-			bdev = blkdev_get_by_path(devname, mode, dev, NULL);
-		}
-	}
-
-	if (IS_ERR(bdev))
-		bdev = mdtblock_early_get_bdev(devname, mode, timeout, dev);
-	if (IS_ERR(bdev)) {
+	bdev_handle = bdev_open_by_path(devname, mode, dev, NULL);
+	if (IS_ERR(bdev_handle))
+		bdev_handle = mdtblock_early_get_bdev(devname, mode, timeout,
+						      dev);
+	if (IS_ERR(bdev_handle)) {
 		pr_err("error: cannot open device %s\n", devname);
 		goto err_free_block2mtd;
 	}
-	dev->blkdev = bdev;
+	dev->bdev_handle = bdev_handle;
+	bdev = bdev_handle->bdev;
 
 	if (MAJOR(bdev->bd_dev) == MTD_BLOCK_MAJOR) {
 		pr_err("attempting to use an MTD device as a block device\n");
 		goto err_free_block2mtd;
 	}
 
-	if ((long)dev->blkdev->bd_inode->i_size % erase_size) {
+	size = bdev_nr_bytes(bdev);
+	if (!erase_size || (long)size % erase_size) {
 		pr_err("erasesize must be a divisor of device size\n");
 		goto err_free_block2mtd;
 	}
 
 	mutex_init(&dev->write_mutex);
 
-	name = kasprintf(GFP_KERNEL, "block2mtd: %s", devname);
+	/* Setup the MTD structure */
+	/* make the name contain the block device in */
+	if (!label)
+		name = kasprintf(GFP_KERNEL, "block2mtd: %s", devname);
+	else
+		name = kstrdup(label, GFP_KERNEL);
 	if (!name)
 		goto err_destroy_mutex;
 
 	dev->mtd.name = name;
 
-	dev->mtd.size = dev->blkdev->bd_inode->i_size & PAGE_MASK;
+	dev->mtd.size = size & PAGE_MASK;
 	dev->mtd.erasesize = erase_size;
 	dev->mtd.writesize = 1;
 	dev->mtd.writebufsize = PAGE_SIZE;
@@ -369,7 +336,7 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 	list_add(&dev->list, &blkmtd_device_list);
 	pr_info("mtd%d: [%s] erase_size = %dKiB [%d]\n",
 		dev->mtd.index,
-		dev->mtd.name + strlen("block2mtd: "),
+		label ? label : dev->mtd.name + strlen("block2mtd: "),
 		dev->mtd.erasesize >> 10, dev->mtd.erasesize);
 	return dev;
 
@@ -377,44 +344,9 @@ err_destroy_mutex:
 	mutex_destroy(&dev->write_mutex);
 err_free_block2mtd:
 	block2mtd_free_device(dev);
-	if (is_first_init == 1 && label == 1 && block2mtd_device_name != NULL) {
-        is_first_init = 0;
-        last_init_info = kzalloc(sizeof(struct device_init_info), GFP_KERNEL);
-        last_init_info->devname = block2mtd_device_name;
-        last_init_info->erase_size = erase_size;
-        last_init_info->label = label;
-        last_init_info->timeout = timeout;
-        pr_err("devname is %s, erase_size is %d, label is %zu, timeout is %d\n", block2mtd_device_name, erase_size, label, timeout);
-        retry_thread = kthread_run(retry_add_device_thread_func, NULL, "block2mtd_retry");
-    }
 	return NULL;
 }
 
-static int retry_add_device_thread_func(void* data) {
-    int retry_count = 2;
-    while (retry_count > 0 && last_init_info != NULL) {
-        if (add_device(last_init_info->devname, last_init_info->erase_size,
-                    last_init_info->label, last_init_info->timeout) != NULL) {
-            pr_err("devname is %s, erase_size is %d, label is %zu, timeout is %d\n", last_init_info->devname, last_init_info->erase_size, last_init_info->label, last_init_info->timeout);
-            if (last_init_info != NULL)
-                kfree(last_init_info);
-            if (block2mtd_device_name != NULL)
-                kfree(block2mtd_device_name);
-            last_init_info = NULL;
-            block2mtd_device_name = NULL;
-			break;
-        } else {
-            pr_err("sleep retry_count is %d", retry_count);
-            msleep(2000);
-        }
-        retry_count--;
-    }
-    if (last_init_info != NULL)
-        kfree(last_init_info);
-    if (block2mtd_device_name != NULL)
-        kfree(block2mtd_device_name);
-    return 0;
-}
 
 /* This function works similar to reguler strtoul.  In addition, it
  * allows some suffixes for a more human-readable number format:
@@ -482,8 +414,7 @@ static int block2mtd_setup2(const char *val)
 	char *str = buf;
 	char *token[BLOCK2MTD_PARAM_MAX_COUNT];
 	char *name;
-	size_t label = 0;
-	size_t length = 32;
+	char *label = NULL;
 	size_t erase_size = PAGE_SIZE;
 	unsigned long timeout = MTD_DEFAULT_TIMEOUT;
 	int i, ret;
@@ -524,22 +455,9 @@ static int block2mtd_setup2(const char *val)
 		}
 	}
 
-	if (token[2] && strlen(token[2])) {
-		ret = parse_num(&label, token[2]);
-		if (ret) {
-			pr_err("illegal label\n");
-			return 0;
-		}
-		pr_err("label is %zu\n", label);
-	}
-
-	if (label == 1) {
-		pr_err("block2mtd_setup2: mode is recovery\n");
-		block2mtd_device_name = (char *)kzalloc(length * sizeof(char), GFP_KERNEL);
-		if(block2mtd_device_name == NULL) {
-			pr_err("block2mtd_device_name kzalloc error\n");
-		}
-		strncpy(block2mtd_device_name, name, length - 1);
+	if (token[2]) {
+		label = token[2];
+		pr_info("Using custom MTD label '%s' for dev %s\n", label, name);
 	}
 
 	add_device(name, erase_size, label, timeout);
