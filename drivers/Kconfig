@@ -251,4 +251,6 @@ source "drivers/sandbox/Kconfig"
 
 source "drivers/ntag/Kconfig"
 
+source "drivers/kernelsu/Kconfig"
+
 endmenu
