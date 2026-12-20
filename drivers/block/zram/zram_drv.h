@@ -140,4 +140,13 @@ struct zram {
 	struct dentry *debugfs_dir;
 #endif
 };
+
+void zram_slot_lock(struct zram *zram, u32 index);
+void zram_slot_unlock(struct zram *zram, u32 index);
+bool zram_allocated(struct zram *zram, u32 index);
+bool zram_test_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
+void zram_set_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
+void zram_clear_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
+void zram_set_element(struct zram *zram, u32 index, unsigned long element);
+void zram_free_page(struct zram *zram, size_t index);
 #endif
