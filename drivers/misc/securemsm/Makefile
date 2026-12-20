@@ -11,7 +11,7 @@ ccflags-y += -I$(srctree)/$(src) \
 	     -I$(srctree)/$(src)/include/uapi \
 	     -I$(srctree)/$(src)/include/uapi/linux \
 	     -include $(srctree)/$(src)/config/sec-kernel_defconfig.h \
-	     -include $(srctree)/$(src)/config/sec-kernel_defconfig_qseecom_compat.h \
+	     -include $(srctree)/$(src)/config/sec-kernel_defconfig_qseecom.h \
 	     -include $(srctree)/$(src)/config/sec-kernel_defconfig_smcinvoke.h
 
 obj-y += qseecom_dlkm.o
