@@ -5575,6 +5575,46 @@ static void dsi_display_ruan_flex_timing(struct dsi_display_mode *mode,
 	struct dsi_mode_info base = *t;
 	u32 vfp, hfp, line_fps;
 
+	if (t->h_active == 1600 && t->v_active == 2560 &&
+	    t->h_front_porch == 30 && t->h_back_porch == 20) {
+		switch (t->refresh_rate) {
+		case 90:
+			t->v_front_porch = 26;
+			t->h_front_porch = 124;
+			t->h_back_porch = 124;
+			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
+				 t->refresh_rate, t->v_front_porch,
+				 t->h_front_porch, t->h_back_porch);
+			return;
+		case 50:
+			t->v_front_porch = 2232;
+			t->h_front_porch = 124;
+			t->h_back_porch = 124;
+			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
+				 t->refresh_rate, t->v_front_porch,
+				 t->h_front_porch, t->h_back_porch);
+			return;
+		case 48:
+			t->v_front_porch = 2439;
+			t->h_front_porch = 124;
+			t->h_back_porch = 124;
+			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
+				 t->refresh_rate, t->v_front_porch,
+				 t->h_front_porch, t->h_back_porch);
+			return;
+		case 30:
+			t->v_front_porch = 5542;
+			t->h_front_porch = 124;
+			t->h_back_porch = 124;
+			DSI_INFO("%u Hz: n83 stock timing, vfp %u hfp %u hbp %u\n",
+				 t->refresh_rate, t->v_front_porch,
+				 t->h_front_porch, t->h_back_porch);
+			return;
+		default:
+			break;
+		}
+	}
+
 	base.v_front_porch = base_vfp;
 	if (dsi_display_dfps_calc_front_porch(base_fps, 120,
 			dsi_h_total_dce(&base), DSI_V_TOTAL(&base),

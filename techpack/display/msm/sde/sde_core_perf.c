@@ -367,6 +367,8 @@ int sde_core_perf_crtc_check(struct drm_crtc *crtc,
 
 	for (i = SDE_POWER_HANDLE_DBUS_ID_MNOC;
 			i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++) {
+		if (i == SDE_POWER_HANDLE_DBUS_ID_DDR_RT)
+			continue;
 		bw_sum_of_intfs = sde_cstate->new_perf.bw_ctl[i];
 		curr_client_type = sde_crtc_get_client_type(crtc);
 

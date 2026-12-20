@@ -7087,7 +7087,7 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	/* delay frame kickoff based on expected present time */
 	_sde_encoder_delay_kickoff_processing(sde_enc);
 #ifdef MI_DISPLAY_MODIFY
-	/* ruan: send the touch scan setting for the new rate after kickoff */
+	/* ruan/dizi: match stock 5.10 VRR pen/touch scan switching sequence */
 	if (dsi_display && dsi_panel_has_fps_pen(dsi_display->panel) &&
 	    sde_enc->disp_info.intf_type == DRM_MODE_CONNECTOR_DSI &&
 	    (adj_mode.dsi_mode_flags & DSI_MODE_FLAG_VRR)) {
@@ -7097,17 +7097,12 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 		ruan_fps_pen = true;
 		mutex_lock(&dsi_display->panel->panel_lock);
 		sde_encoder_vid_wait_for_active(drm_enc);
-		/*
-		 * With stock_scan_modes, 120 and 60 Hz scan touch one way and
-		 * 90/50/48/30 Hz the other. Running a frame of one family in
-		 * the other family's scan mode
-		 * makes the panel raise its error line and get reset, so switch
-		 * the scan mode first, let one frame pass, then change the
-		 * timing (and send the setting again after it).
-		 */
-		if (dsi_panel_fps_flex_scan(from) !=
-		    dsi_panel_fps_flex_scan(to)) {
-			dsi_panel_set_fps_pen_locked(dsi_display->panel, to);
+		if (from == 60 && to != 120 &&
+		    dsi_display->panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_DISP_PEN_CLEAR].count) {
+			rc = dsi_panel_tx_cmd_set(dsi_display->panel,
+						  DSI_CMD_SET_DISP_PEN_CLEAR, false);
+			if (rc)
+				pr_err("Failed to send DSI_CMD_SET_DISP_PEN_CLEAR command\n");
 			sde_encoder_wait_for_event(drm_enc, MSM_ENC_VBLANK);
 			sde_encoder_vid_wait_for_active(drm_enc);
 		}
