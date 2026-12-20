@@ -105,6 +105,8 @@ static inline void put_file_access(struct file *file)
 	}
 }
 
+void fput_close(struct file *);
+
 /*
  * super.c
  */
