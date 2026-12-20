@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Base device tree for dizi (Redmi Pad Pro Wi-Fi, SM7435P "ParrotP") on Linux 6.6.
+ * Extends ruan.dts with all Parrot and ParrotP qcom,msm-id entries matching
+ * dizi's stock dtbo.img entry 0 so ABL matches on Wi-Fi-only SM7435P units.
+ */
+
+#include "ruan.dts"
+
+/ {
+	qcom,msm-id = <0x219 0x10000>,
+		      <0x265 0x10000>,
+		      <0x297 0x10000>,
+		      <0x247 0x10000>,
+		      <0x277 0x10000>,
+		      <0x279 0x10000>,
+		      <0x27a 0x10000>,
+		      <0x27e 0x10000>;
+};
+
+&mdss_mdp {
+	clock-rate = <0 0 608000000 608000000 19200000 608000000>;
+};
