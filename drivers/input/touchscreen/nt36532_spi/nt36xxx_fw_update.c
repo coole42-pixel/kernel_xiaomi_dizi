@@ -905,5 +905,9 @@ void Boot_Update_Firmware(struct work_struct *work)
 	mutex_lock(&ts->lock);
 	nvt_update_firmware(nvt_tp_fw_name);
 	mutex_unlock(&ts->lock);
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	extern void nvt_schedule_max_poll_work(void);
+	nvt_schedule_max_poll_work();
+#endif
 }
 #endif /* BOOT_UPDATE_FIRMWARE */

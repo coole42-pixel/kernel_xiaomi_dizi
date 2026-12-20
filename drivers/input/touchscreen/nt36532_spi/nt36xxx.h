@@ -268,6 +268,8 @@ struct nvt_ts_data {
     struct work_struct online_work;
 	bool irq_enabled;
 	bool pen_support;
+	bool max_poll_enabled;
+	struct work_struct max_poll_work;
 	bool is_cascade;
 	uint8_t x_gang_num;
 	uint8_t y_gang_num;

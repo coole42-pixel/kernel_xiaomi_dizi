@@ -2663,6 +2663,13 @@ static void nvt_init_touchmode_data(void)
 	xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][SET_CUR_VALUE] = 2;
 	xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][GET_CUR_VALUE] = 2;
 
+	/* Max polling rate lock (independent of Touch_Game_Mode to preserve pen) */
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][GET_MAX_VALUE] = 1;
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][GET_MIN_VALUE] = 0;
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][GET_DEF_VALUE] = 1;
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][SET_CUR_VALUE] = 1;
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][GET_CUR_VALUE] = 1;
+
 #ifdef CONFIG_TOUCHSCREEN_NEW_PEN_CONNECT_STRATEGY
 	/* Touch_Pen_ENABLE */
 	xiaomi_touch_interfaces.touch_mode[Touch_Pen_ENABLE][GET_MAX_VALUE] = 0x13;
@@ -2809,6 +2816,99 @@ static void release_pen_event(void) {
 	}
 }
 #endif 
+
+static int nvt_write_host_cmd_locked(uint8_t cmd, uint8_t val)
+{
+	uint8_t buf[3] = { EVENT_MAP_HOST_CMD, cmd, val };
+	int32_t ret;
+
+	ret = nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+	if (ret < 0)
+		return ret;
+
+	return CTP_SPI_WRITE(ts->client, buf, 3);
+}
+
+void nvt_schedule_max_poll_work(void)
+{
+	if (ts && bTouchIsAwake)
+		schedule_work(&ts->max_poll_work);
+}
+
+static void nvt_apply_max_poll_work(struct work_struct *work)
+{
+	struct nvt_ts_data *data = container_of(work, struct nvt_ts_data, max_poll_work);
+	bool enable;
+	int ret;
+
+	if (!data || !bTouchIsAwake)
+		return;
+
+	mutex_lock(&data->lock);
+	if (!bTouchIsAwake) {
+		mutex_unlock(&data->lock);
+		return;
+	}
+
+#if NVT_TOUCH_ESD_PROTECT
+	nvt_esd_check_enable(false);
+#endif
+	msleep(20);
+	enable = data->max_poll_enabled;
+
+	if (enable) {
+		/* Lock active high-polling mode without touching gamemode_enable/0x7B (keeps pen alive) */
+		ret = nvt_write_host_cmd_locked(0x7A, 0x01);
+		msleep(10);
+		if (!ret)
+			ret = nvt_write_host_cmd_locked(0x70, 0x00); /* min jitter/debounce */
+		msleep(10);
+		if (!ret)
+			ret = nvt_write_host_cmd_locked(0x71, 0x04); /* max responsiveness */
+		msleep(10);
+		if (!ret)
+			ret = nvt_write_host_cmd_locked(0x72, 0x00); /* min edge-filter latency */
+	} else {
+		/* Restore stock idle down-clocking and default edge filter */
+		ret = nvt_write_host_cmd_locked(0x7A, 0x00);
+		msleep(10);
+		if (!ret)
+			ret = nvt_write_host_cmd_locked(0x70, 0x00);
+		msleep(10);
+		if (!ret)
+			ret = nvt_write_host_cmd_locked(0x71, 0x00);
+		msleep(10);
+		if (!ret)
+			ret = nvt_write_host_cmd_locked(0x72, 0x02);
+	}
+
+	if (ret < 0) {
+		NVT_ERR("max_poll apply (enable=%d) failed: %d\n", enable, ret);
+	} else {
+		xiaomi_touch_interfaces.touch_mode[Touch_Active_MODE][GET_CUR_VALUE] = enable ? 1 : 0;
+		xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][GET_CUR_VALUE] = enable ? 1 : 0;
+		NVT_LOG("max_poll applied: enable=%d (pen untouched)\n", enable);
+	}
+
+	mutex_unlock(&data->lock);
+}
+
+static int nvt_set_max_poll_rate(bool enable)
+{
+	if (!ts)
+		return -ENODEV;
+
+	ts->max_poll_enabled = enable;
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][SET_CUR_VALUE] = enable ? 1 : 0;
+	xiaomi_touch_interfaces.touch_mode[Touch_Report_Rate][GET_CUR_VALUE] = enable ? 1 : 0;
+	nvt_schedule_max_poll_work();
+	return 0;
+}
+
+static bool nvt_get_max_poll_rate(void)
+{
+	return ts ? ts->max_poll_enabled : true;
+}
 
 static int nvt_set_cur_value(int nvt_mode, int nvt_value)
 {
@@ -3009,6 +3109,9 @@ static int nvt_set_cur_value(int nvt_mode, int nvt_value)
 			nvt_game_value[1] = 0x03;
 		}
 		break;
+	case Touch_Report_Rate:
+		nvt_set_max_poll_rate(!!nvt_value);
+		return 0;
 	case Touch_Panel_Orientation:
 		/* 0,1,2,3 = 0, 90, 180,270 */
 		temp_value = xiaomi_touch_interfaces.touch_mode[Touch_Panel_Orientation][SET_CUR_VALUE];
@@ -3482,6 +3585,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 
 	mutex_init(&ts->lock);
 	mutex_init(&ts->xbuf_lock);
+	ts->max_poll_enabled = true;
+	INIT_WORK(&ts->max_poll_work, nvt_apply_max_poll_work);
 #ifdef CONFIG_TOUCHSCREEN_NEW_PEN_CONNECT_STRATEGY
   	mutex_init(&ts->pen_switch_lock);
 #endif
@@ -3780,6 +3885,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
             xiaomi_touch_interfaces.setModeValue = nvt_set_cur_value;
             xiaomi_touch_interfaces.resetMode = nvt_reset_mode;
             xiaomi_touch_interfaces.getModeAll = nvt_get_mode_all;
+            xiaomi_touch_interfaces.set_max_poll_rate = nvt_set_max_poll_rate;
+            xiaomi_touch_interfaces.get_max_poll_rate = nvt_get_max_poll_rate;
             nvt_init_touchmode_data();
             xiaomitouch_register_modedata(&xiaomi_touch_interfaces);
         #endif
@@ -4156,6 +4263,8 @@ static int32_t nvt_ts_suspend(struct device *dev)
 		return 0;
 	}
 
+	cancel_work_sync(&ts->max_poll_work);
+
 #if WAKEUP_GESTURE
 if (!ts->is_gesture_mode && !ts->gesture_pen) {
 	nvt_irq_enable(false);
@@ -4334,6 +4443,10 @@ static int32_t nvt_ts_resume(struct device *dev)
 
 #if LCT_TP_USB_PLUGIN
     nvt_ts_usb_plugin_handler(current_usb_online);
+#endif
+
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	nvt_schedule_max_poll_work();
 #endif
 
 	NVT_LOG("end\n");

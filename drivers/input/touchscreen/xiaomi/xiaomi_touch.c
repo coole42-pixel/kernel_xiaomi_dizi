@@ -307,8 +307,38 @@ struct device_attribute *attr, char *buf)
 }
 #endif // CONFIG_TOUCHSCREEN_NEW_PEN_CONNECT_STRATEGY
 
+static ssize_t max_poll_rate_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct xiaomi_touch_pdata *pdata = dev_get_drvdata(dev);
+	bool enabled = true;
+
+	if (pdata && pdata->touch_data && pdata->touch_data->get_max_poll_rate)
+		enabled = pdata->touch_data->get_max_poll_rate();
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", enabled ? 1 : 0);
+}
+
+static ssize_t max_poll_rate_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct xiaomi_touch_pdata *pdata = dev_get_drvdata(dev);
+	unsigned int val = 0;
+
+	if (!pdata || !pdata->touch_data || !pdata->touch_data->set_max_poll_rate)
+		return -ENODEV;
+
+	if (kstrtouint(buf, 10, &val) < 0)
+		return -EINVAL;
+
+	pdata->touch_data->set_max_poll_rate(!!val);
+	return count;
+}
+
 static DEVICE_ATTR(palm_sensor, (0664),
 		   palm_sensor_show, palm_sensor_store);
+static DEVICE_ATTR(max_poll_rate, (0664),
+		   max_poll_rate_show, max_poll_rate_store);
 #ifdef CONFIG_TOUCHSCREEN_NEW_PEN_CONNECT_STRATEGY
 static DEVICE_ATTR(pen_connect_strategy, (S_IRUGO),
 		   pen_connect_strategy_show, NULL);
@@ -317,6 +347,7 @@ static DEVICE_ATTR(pen_connect_strategy, (S_IRUGO),
 
 static struct attribute *touch_attr_group[] = {
 	&dev_attr_palm_sensor.attr,
+	&dev_attr_max_poll_rate.attr,
 #ifdef CONFIG_TOUCHSCREEN_NEW_PEN_CONNECT_STRATEGY
 	&dev_attr_pen_connect_strategy.attr,
 #endif // CONFIG_TOUCHSCREEN_NEW_PEN_CONNECT_STRATEGY

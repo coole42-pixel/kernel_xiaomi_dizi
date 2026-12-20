@@ -73,6 +73,8 @@ struct xiaomi_touch_interface {
 	int (*resetMode)(int Mode);
 	int (*palm_sensor_read)(void);
 	int (*palm_sensor_write)(int on);
+	int (*set_max_poll_rate)(bool enable);
+	bool (*get_max_poll_rate)(void);
 	int long_mode_len;
 	int long_mode_value[MAX_BUF_SIZE];
 };
