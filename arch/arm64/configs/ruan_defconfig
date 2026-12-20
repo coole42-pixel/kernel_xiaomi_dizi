@@ -1049,7 +1049,9 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
 # Windows NT synchronization primitive emulation
 CONFIG_NTSYNC=y
 
-# ZRAM zstd compression
+# ZRAM zstd compression + writeback + memory tracking
+CONFIG_ZRAM_WRITEBACK=y
+CONFIG_ZRAM_MEMORY_TRACKING=y
 CONFIG_ZSTD_COMPRESS=y
 CONFIG_ZSTD_DECOMPRESS=y
 
